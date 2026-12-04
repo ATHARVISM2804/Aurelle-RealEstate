@@ -21,9 +21,13 @@ const RISE = reduce ? 0 : 1; // reduced motion: reveals fade in place
 /* ---------------- smooth scroll ----------------
    One smoother only. Lenis eases the wheel, so scrubbed timelines follow
    it 1:1 (scrub: true) — a second scrub lag on top is what made the old
-   scroll feel rubbery. Touch scrolls natively; a short scrub there takes
-   the edge off without trailing behind the finger. */
-const SCRUB = touch ? .35 : true;
+   scroll feel rubbery. Touch scrolls natively; a very short scrub there
+   takes the edge off a flick without the film trailing behind the finger. */
+const SCRUB = touch ? .15 : true;
+// how many screens of scrolling a pinned film takes. Phones get half: a
+// thumb covers far less distance per swipe than a wheel or trackpad, and the
+// portrait films have a frame for every 10–17 px of that shorter distance
+const screens = (desktop, phone) => () => '+=' + Math.round(innerHeight * (isMobile() ? phone : desktop));
 ScrollTrigger.config({ ignoreMobileResize: true });
 if (touch) ScrollTrigger.defaults({ anticipatePin: 1 });
 const lenis = new Lenis({ lerp: 0.1, wheelMultiplier: 1, stopInertiaOnNavigate: true });
@@ -61,15 +65,17 @@ function jumpTo(target, { covered = false } = {}) {
     .set(curtain, { visibility: 'hidden' });
 }
 
-$$('[data-scrollto]').forEach((a) =>
+$$('[data-scrollto]').forEach((a) => {
+  // a real href, so these are links to a keyboard, a screen reader and a long-press
+  if (a.tagName === 'A' && !a.getAttribute('href')) a.setAttribute('href', a.dataset.scrollto);
   a.addEventListener('click', (e) => {
     e.preventDefault();
     const target = a.dataset.scrollto === '#top' ? 0 : a.dataset.scrollto;
     const fromMenu = chapters.style.visibility === 'visible';
     jumpTo(target, { covered: fromMenu });
     if (fromMenu) setTimeout(closeChapters, 120);
-  })
-);
+  });
+});
 
 /* ---------------- split headings ----------------
    words rise through a line mask (SplitText). No per-word blur: animating
@@ -98,8 +104,12 @@ function decodeUrl(url) {
   return img.decode().catch(() => {});
 }
 function decodeWithin(root) {
-  // decode the <img> itself, so it is the srcset candidate the browser picked
-  const jobs = [...root.querySelectorAll('img')].map((i) => { i.loading = 'eager'; return i.decode().catch(() => {}); });
+  // decode the <img> itself, so it is the srcset candidate the browser picked.
+  // Images that are not laid out (the other screen size's version of a section)
+  // or that sit off to the side in a swipe row stay lazy: fetching them would
+  // only compete with the films for the connection.
+  const jobs = [...root.querySelectorAll('img')].filter((i) => i.getClientRects().length && !i.closest('.amen-car'))
+    .map((i) => { i.loading = 'eager'; return i.decode().catch(() => {}); });
   [root, ...root.querySelectorAll('[style*="background-image"]')].forEach((el) => {
     const m = /url\(["']?([^"')]+)/.exec(el.style.backgroundImage || '');
     if (m) jobs.push(decodeUrl(m[1]));
@@ -164,7 +174,7 @@ function loader(film) {
       .to('.loader', { clipPath: 'inset(0 0 100% 0)', duration: 1.1, ease: EASE.curtain }, '-=.1')
       .fromTo('.arrival__title span', { yPercent: 100 * RISE, opacity: 0 }, { yPercent: 0, opacity: 1, stagger: .12, duration: DUR.reveal, ease: EASE.reveal }, '-=.5')
       .fromTo('.arrival__tag, .arrival__dev', { opacity: 0, y: 12 * RISE }, { opacity: 1, y: 0, duration: 1 }, '-=1')
-      .add(() => { document.body.classList.remove('is-loading'); gsap.set('.loader', { display: 'none' }); lenis.start(); ScrollTrigger.refresh(); });
+      .add(() => { document.body.classList.remove('is-loading'); gsap.set('.loader', { display: 'none' }); lenis.start(); ScrollTrigger.refresh(); openSharedUnit(); });
   };
   tl.eventCallback('onComplete', () => { played = true; finish(); });
   tl.play();
@@ -173,6 +183,16 @@ function loader(film) {
     Promise.all([film.s.warm, document.fonts ? document.fonts.ready : null]),
     new Promise((r) => setTimeout(r, 8000)),
   ]).then(done);
+}
+
+// a shared link (…/?unit=08-A, from the explorer's Share button) opens on that residence,
+// with the page parked on the tower behind it, so closing the plan lands somewhere sensible
+function openSharedUnit() {
+  const m = /^(\d{1,2})-([A-Za-z]\d?)$/.exec(new URLSearchParams(location.search).get('unit') || '');
+  if (!m) return;
+  lenis.scrollTo('#residences', { immediate: true, force: true });
+  ScrollTrigger.update();
+  setTimeout(() => Explorer.goto(+m[1], m[2].toUpperCase()), 250);
 }
 
 /* ==========================================================
@@ -224,7 +244,7 @@ const hero = (function arrival() {
   const T = 10; // timeline length; the film runs across all of it
   const tl = gsap.timeline({
     defaults: { ease: 'none' },
-    scrollTrigger: { trigger: '.arrival', start: 'top top', end: '+=900%', scrub: SCRUB, pin: '.arrival__stage' },
+    scrollTrigger: { trigger: '.arrival', start: 'top top', end: screens(9, 4.5), scrub: SCRUB, pin: '.arrival__stage', invalidateOnRefresh: true },
   });
   tl.to('.arrival__hero', { y: -80, opacity: 0, duration: .8 }, 0)
     .to('.arrival__dev', { opacity: 0, duration: .5 }, 0)
@@ -263,7 +283,8 @@ loader(hero);
     li.textContent = pad(n);
     li.dataset.level = n;
     li.addEventListener('mouseenter', () => setLevel(n));
-    li.addEventListener('click', () => Explorer.open(n, beamY(n)));
+    // phones have no hover: the first tap picks the floor (and lights it on the tower), the second opens it
+    li.addEventListener('click', () => (isMobile() && n !== current ? setLevel(n) : Explorer.open(n, beamY(n))));
     ruler.appendChild(li);
   }
 
@@ -275,6 +296,7 @@ loader(hero);
     current = n;
     const info = levelInfo(n);
     $('#lvlName').textContent = 'Level ' + pad(n);
+    $('#lvlOpen').firstChild.textContent = `Open level ${pad(n)} `;
     $('#lvlTypes').textContent = info.types;
     $('#lvlAvail').textContent = `${info.sold} Sold · ${info.avail} Available`;
     $$('#ruler li').forEach((li) => li.classList.toggle('is-on', +li.dataset.level === n));
@@ -291,6 +313,7 @@ loader(hero);
   hit.addEventListener('mousemove', (e) => { const n = levelFromEvent(e); if (n !== current) setLevel(n); });
   hit.addEventListener('click', (e) => { const n = levelFromEvent(e); Explorer.open(n, beamY(n)); });
   setLevel(8);
+  $('#lvlOpen').addEventListener('click', () => Explorer.open(current, beamY(current)));
 
   gsap.from('.residences__info > *, .residences__foot > *', {
     y: 24, opacity: 0, stagger: .08, duration: 1, ease: 'expo.out',
@@ -306,7 +329,7 @@ loader(hero);
   const tl = gsap.timeline({
     defaults: { ease: 'none' },
     scrollTrigger: {
-      trigger: '.lobby', start: 'top top', end: '+=1800%', scrub: SCRUB, pin: '.lobby__stage',
+      trigger: '.lobby', start: 'top top', end: screens(18, 9), scrub: SCRUB, pin: '.lobby__stage', invalidateOnRefresh: true,
       onUpdate: (st) => gsap.set('#tourBar', { scaleX: st.progress }),
     },
   });
@@ -412,6 +435,7 @@ const FULL = 'inset(0px 0px 0px 0px round 0px 0px 0px 0px)';
     const base = 'assets/img/' + src.replace('.webp', '');
     im.srcset = `${base}-1600.webp 1600w, ${base}.webp 2560w`;
     im.sizes = '(max-width: 860px) 92vw, 55vw';
+    im.loading = 'lazy'; // phones never show these (they get the swipe row instead)
     im.src = base + '.webp'; im.alt = t; im.decoding = 'async';
     d.appendChild(im);
     stage.insertBefore(d, stage.firstChild);
@@ -458,19 +482,58 @@ const FULL = 'inset(0px 0px 0px 0px round 0px 0px 0px 0px)';
   active = 0; lis[0].classList.add('is-on');
   $('#amenCat').textContent = ITEMS[0][3]; $('#amenDesc').textContent = ITEMS[0][1];
 
-  const pinST = ScrollTrigger.create({
-    trigger: '.amenities', start: 'top top', end: () => '+=' + innerHeight * (isMobile() ? 9 : 12),
-    pin: '.amen', invalidateOnRefresh: true,
-    onUpdate: (st) => {
-      const i = Math.min(N - 1, Math.floor(st.progress * N));
-      if (i !== active) show(i, i > active ? 1 : -1);
-    },
+  /* Phones: a row of cards the visitor swipes sideways (css: .amen-car).
+     Pinning twelve steps to the page scroll cost nine screens of thumb travel
+     with one small picture; a native, snapping swipe shows each amenity large
+     and costs none. The cards are built once and shown only below 861 px. */
+  const car = $('#amenCar');
+  ITEMS.forEach(([t, desc, src, cat], i) => {
+    const base = 'assets/img/' + src.replace('.webp', '');
+    const fig = document.createElement('figure');
+    fig.className = 'amen-card';
+    fig.innerHTML = `<img alt="" loading="lazy" decoding="async" sizes="84vw"><figcaption><p class="eyebrow"><span>${pad(i + 1)}</span><i class="dash"></i>${cat}</p><h3 class="display"></h3><p class="amen-card__desc"></p></figcaption>`;
+    const im = fig.querySelector('img');
+    im.srcset = `${base}-1600.webp 1600w, ${base}.webp 2560w`;
+    im.src = base + '-1600.webp'; im.alt = t;
+    fig.querySelector('h3').textContent = t;
+    fig.querySelector('.amen-card__desc').textContent = desc;
+    car.appendChild(fig);
   });
+  const carNum = $('#amenCarNum'), carBar = $('#amenCarBar');
+  let carAt = 0;
+  car.addEventListener('scroll', () => {
+    const max = car.scrollWidth - car.clientWidth;
+    const p = max > 0 ? car.scrollLeft / max : 0;
+    carBar.style.transform = `scaleX(${(1 + p * (N - 1)) / N})`;
+    const i = Math.round(p * (N - 1));
+    if (i !== carAt) { carAt = i; carNum.textContent = pad(i + 1); }
+  }, { passive: true });
+  carBar.style.transform = `scaleX(${1 / N})`;
 
-  // intro: stage opens from a line, list rows arrive
-  gsap.timeline({ scrollTrigger: { trigger: '.amenities', start: 'top 75%', end: 'top top', scrub: SCRUB } })
-    .fromTo('#amenStage', { clipPath: 'inset(0 0 100% 0)' }, { clipPath: 'inset(0 0 0% 0)', ease: 'power2.out' })
-    .from(lis, { opacity: 0, y: 24, stagger: .04, ease: 'power2.out' }, .2);
+  let pinST = null;
+  const mm = gsap.matchMedia();
+  mm.add('(min-width: 861px)', () => {
+    pinST = ScrollTrigger.create({
+      trigger: '.amenities', start: 'top top', end: () => '+=' + innerHeight * 12,
+      pin: '.amen', invalidateOnRefresh: true,
+      onUpdate: (st) => {
+        const i = Math.min(N - 1, Math.floor(st.progress * N));
+        if (i !== active) show(i, i > active ? 1 : -1);
+      },
+    });
+    // intro: stage opens from a line, list rows arrive
+    gsap.timeline({ scrollTrigger: { trigger: '.amenities', start: 'top 75%', end: 'top top', scrub: SCRUB } })
+      .fromTo('#amenStage', { clipPath: 'inset(0 0 100% 0)' }, { clipPath: 'inset(0 0 0% 0)', ease: 'power2.out' })
+      .from(lis, { opacity: 0, y: 24, stagger: .04, ease: 'power2.out' }, .2);
+    return () => { pinST = null; };
+  });
+  mm.add('(max-width: 860px)', () => {
+    gsap.from('.amen-card', { opacity: 0, x: 40 * RISE, stagger: .08, duration: 1, ease: EASE.reveal, scrollTrigger: { trigger: '#amenCar', start: 'top 85%' } });
+  });
+  // crossing the breakpoint later (a rotated tablet) creates these out of page
+  // order: sort them back, so the sections below measure from the right place
+  window.matchMedia('(min-width: 861px)').addEventListener('change', () =>
+    requestAnimationFrame(() => { ScrollTrigger.sort(); ScrollTrigger.refresh(); }));
 })();
 
 /* ==========================================================
@@ -610,10 +673,11 @@ gsap.timeline({
 /* ==========================================================
    14 FINALE — wordmark, arch window, full reveal
    ========================================================== */
-// the arch window: 16vw wide (44vw on phones), 20vh from the top, 50vh tall
+// the arch window: 16vw wide, 20vh from the top, 50vh tall. On phones 44vw wide and
+// shorter (18vh from the top, 38vh tall), so the lines under it clear the bottom bar
 const finaleArch = () => {
-  const w = innerWidth, h = innerHeight, aw = w * (isMobile() ? .44 : .16), l = (w - aw) / 2;
-  return `inset(${h * .2}px ${l}px ${h * .3}px ${l}px round ${aw / 2}px ${aw / 2}px 0px 0px)`;
+  const m = isMobile(), w = innerWidth, h = innerHeight, aw = w * (m ? .44 : .16), l = (w - aw) / 2;
+  return `inset(${h * (m ? .18 : .2)}px ${l}px ${h * (m ? .44 : .3)}px ${l}px round ${aw / 2}px ${aw / 2}px 0px 0px)`;
 };
 gsap.timeline({
   defaults: { ease: 'none' },
@@ -798,9 +862,15 @@ sections.forEach((sec, i) => {
     },
   });
 });
+const hdr = $('#hdr');
 ScrollTrigger.create({
   start: 0, end: 'max',
-  onUpdate: (self) => gsap.set('#railFill', { scaleY: self.progress }),
+  onUpdate: (self) => {
+    gsap.set('#railFill', { scaleY: self.progress });
+    // phones (css): the header steps aside while the visitor scrolls on, and returns
+    // the moment they scroll back, so it never sits on top of a section's own heading
+    hdr.classList.toggle('is-away', self.direction === 1 && self.scroll() > innerHeight * .6);
+  },
 });
 
 window.addEventListener('load', () => ScrollTrigger.refresh());

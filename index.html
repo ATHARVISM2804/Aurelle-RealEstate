@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Aurelle Residence — Al Furjan, Dubai</title>
 <meta name="description" content="Aurelle Residence by Halden Properties: one to four-bedroom residences and penthouses in Al Furjan, Dubai, above a podium of twelve amenities. Explore every floor plan in 3D and book a private viewing.">
 <meta name="theme-color" content="#1e2722">
@@ -138,7 +138,7 @@
   </a>
   <div class="hdr__chapter" id="hdrChapter"></div>
   <nav class="hdr__nav">
-    <button class="hdr__btn" id="chaptersBtn">The Chapters <i class="burger"></i></button>
+    <button class="hdr__btn" id="chaptersBtn" aria-label="The chapters menu"><span class="hdr__long">The Chapters</span><span class="hdr__short">Menu</span> <i class="burger"></i></button>
     <button class="hdr__btn" data-enquire="viewing">Enquire <span class="arr">↗</span></button>
   </nav>
 </header>
@@ -208,6 +208,7 @@
       <span id="lvlTypes">1 BHK · 1 BHK + Study · 2 BHK + Maid Room</span>
       <span id="lvlAvail">4 Sold · 1 Available</span>
     </div>
+    <button class="pill pill--light residences__open" id="lvlOpen" type="button">Open level 08 <span aria-hidden="true">&#8599;</span></button>
   </div>
   <div class="residences__hit" id="towerHit" aria-label="Select a level">
     <i class="beam" id="lvlBar"><b></b></i>
@@ -221,7 +222,7 @@
 </section>
 
 <!-- Explorer overlay: floor + unit views -->
-<div class="explorer" id="explorer" aria-hidden="true">
+<div class="explorer" id="explorer" role="dialog" aria-modal="true" aria-label="Residence explorer" aria-hidden="true">
   <div class="explorer__bg" style="background-image:url(assets/img/tower-dusk.webp)"></div>
   <div class="explorer__dim"></div>
   <div class="explorer__grid"></div>
@@ -229,9 +230,15 @@
   <div class="floor" id="floorView">
     <div class="xp-head">
       <button class="back" id="backBuilding"><i></i>Back to building</button>
-      <h3 class="display" id="floorTitle">Level 04</h3>
+      <div class="xp-level">
+        <h3 class="display" id="floorTitle">Level 04</h3>
+        <span class="xp-step"><button type="button" id="lvlDown" aria-label="One level down">&#8595;</button><button type="button" id="lvlUp" aria-label="One level up">&#8593;</button></span>
+      </div>
       <p class="eyebrow" id="floorTypes"></p>
       <p class="eyebrow dim" id="floorShared"></p>
+      <!-- phones: filter the residences, and pick one from a list under the plate -->
+      <div class="xp-filters" id="xpFilters" role="group" aria-label="Filter residences"></div>
+      <ul class="xp-list" id="xpList" aria-label="Residences on this level"></ul>
     </div>
     <div class="xp-stage" id="xpStage">
       <div class="plate" id="plate">
@@ -260,7 +267,8 @@
       <div class="unit__sale"><p class="unit__price" id="unitPrice">From AED 2.38M</p><span class="unit__status" id="unitStatus">Available</span></div>
       <div class="unit__ctas">
         <button class="pill pill--ghost" id="view3d">View in 3D <span>&#8599;</span></button>
-        <button class="pill pill--light" id="unitEnquire" data-enquire="unit">Enquire about this residence <span>&#8599;</span></button>
+        <button class="pill pill--ghost" id="unitShare" type="button">Share <span aria-hidden="true">&#8599;</span></button>
+        <button class="pill pill--light" id="unitEnquire" data-enquire="unit">Enquire<span class="pill__more">&nbsp;about this residence</span> <span>&#8599;</span></button>
       </div>
     </div>
     <div class="unit__card">
@@ -293,6 +301,9 @@
       <ul class="unit__areas reveal" id="unitAreas"></ul>
       <span class="unit__plot reveal">Neighbouring plot</span>
     </div>
+    <!-- phones: the rooms as buttons, and the figures as a list under the plan -->
+    <div class="unit__chips" id="unitChips" aria-label="Step inside a room"></div>
+    <dl class="unit__facts" id="unitFacts"></dl>
   </div>
 
   <ol class="ruler ruler--xp" id="rulerXp"></ol>
@@ -388,6 +399,9 @@
     </div>
     <ol class="amen__list" id="amenList"></ol>
     <p class="eyebrow dim amen__foot">Podium level · One lift ride from your door</p>
+    <!-- phones: the twelve as a row of cards to swipe (js: amenities) -->
+    <div class="amen-car" id="amenCar" tabindex="0" aria-label="The twelve amenities. Swipe sideways to see each one."></div>
+    <div class="amen-car__meta" aria-hidden="true"><span class="eyebrow"><b id="amenCarNum">01</b> / 12 · Swipe</span><i><b id="amenCarBar"></b></i></div>
   </div>
 </section>
 
@@ -665,6 +679,16 @@
   <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 3a13 13 0 0 0-11.2 19.6L3 29l6.6-1.7A13 13 0 1 0 16 3Zm0 23.7a10.7 10.7 0 0 1-5.5-1.5l-.4-.2-3.9 1 1-3.8-.2-.4A10.7 10.7 0 1 1 16 26.7Zm5.9-8c-.3-.2-1.9-.9-2.2-1-.3-.1-.5-.2-.7.2-.2.3-.8 1-1 1.2-.2.2-.4.2-.7 0a8.8 8.8 0 0 1-2.6-1.6 9.7 9.7 0 0 1-1.8-2.2c-.2-.3 0-.5.1-.7l.5-.6.3-.5c.1-.2 0-.4 0-.6l-1-2.4c-.3-.6-.5-.5-.7-.5h-.6a1.2 1.2 0 0 0-.9.4 3.6 3.6 0 0 0-1.1 2.7 6.3 6.3 0 0 0 1.3 3.3 14.4 14.4 0 0 0 5.5 4.9c2 .9 2.8.9 3.8.8a3.2 3.2 0 0 0 2.1-1.5 2.6 2.6 0 0 0 .2-1.5c-.1-.2-.3-.2-.6-.4Z"/></svg>
   <span>Chat with sales</span>
 </a>
+
+<!-- phones: one bar for the three ways to reach sales (replaces the floating chat and WhatsApp buttons) -->
+<nav class="dock" id="dock" aria-label="Contact sales">
+  <button class="dock__ask" id="dockAsk" type="button" aria-controls="ax" hidden><i aria-hidden="true"></i><span>Ask Aurelle</span></button>
+  <a class="dock__wa" id="dockWa" target="_blank" rel="noopener" aria-label="Chat with sales on WhatsApp">
+    <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 3a13 13 0 0 0-11.2 19.6L3 29l6.6-1.7A13 13 0 1 0 16 3Zm0 23.7a10.7 10.7 0 0 1-5.5-1.5l-.4-.2-3.9 1 1-3.8-.2-.4A10.7 10.7 0 1 1 16 26.7Zm5.9-8c-.3-.2-1.9-.9-2.2-1-.3-.1-.5-.2-.7.2-.2.3-.8 1-1 1.2-.2.2-.4.2-.7 0a8.8 8.8 0 0 1-2.6-1.6 9.7 9.7 0 0 1-1.8-2.2c-.2-.3 0-.5.1-.7l.5-.6.3-.5c.1-.2 0-.4 0-.6l-1-2.4c-.3-.6-.5-.5-.7-.5h-.6a1.2 1.2 0 0 0-.9.4 3.6 3.6 0 0 0-1.1 2.7 6.3 6.3 0 0 0 1.3 3.3 14.4 14.4 0 0 0 5.5 4.9c2 .9 2.8.9 3.8.8a3.2 3.2 0 0 0 2.1-1.5 2.6 2.6 0 0 0 .2-1.5c-.1-.2-.3-.2-.6-.4Z"/></svg>
+    <span>WhatsApp</span>
+  </a>
+  <button class="dock__cta" type="button" data-enquire="viewing">Book a viewing <span aria-hidden="true">↗</span></button>
+</nav>
 
 <!-- ============ WALKTHROUGH MODAL ============ -->
 <div class="walk" id="walk" aria-hidden="true">

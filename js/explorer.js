@@ -71,6 +71,103 @@
     });
   }
 
+  /* ---------- filters and the list of a level's residences ----------
+     Phones show these (css): a plate drawn 360 px wide is a poor thing to aim a
+     thumb at, so every residence is also a full-width row under it, and a
+     visitor who only wants a two-bedroom can say so once. */
+  const FILTERS = [['all', 'All'], ['oneBhk', '1 BHK'], ['oneBhkStudy', '1 BHK + Study'], ['twoBhk', '2 BHK'], ['pent', 'Penthouse']];
+  const filter = { type: 'all', avail: false };
+  const plateOf = (n) => (n >= PENTHOUSE_FROM ? PLATES.penthouse : PLATES.typical);
+  const matches = (n, u) =>
+    (filter.type === 'all' || u.plan === filter.type || (filter.type === 'pent' && (u.plan === 'threeBhk' || u.plan === 'fourBhk')))
+    && (!filter.avail || unitStatus(n, u) === 'available');
+  const matchCount = (n) => plateOf(n).units.filter((u) => matches(n, u)).length;
+  const button = (cls, text) => { const b = document.createElement('button'); b.type = 'button'; b.className = cls; b.textContent = text; return b; };
+  const phone = () => window.matchMedia('(max-width: 860px)').matches;
+
+  /* ---------- phones: pinch, drag and double-tap on the unit plan ----------
+     The plan renders are landscape with a wide white margin, so at rest the plan
+     is framed on the drawing itself (the union of its rooms) rather than on the
+     whole image; from there two fingers zoom up to 4x and one finger moves it. */
+  const mid = (p) => [p.reduce((a, q) => a + q[0], 0) / p.length, p.reduce((a, q) => a + q[1], 0) / p.length];
+  const Zoom = {
+    s: 1, x: 0, y: 0, fitS: 1, cx: 0, cy: 0, dw: 1, dh: 1, pts: new Map(), moved: false, lastTap: 0,
+    init(ex) {
+      this.ex = ex; this.card = $('.unit__card'); this.box = $('.unit__plans'); this.el = $('#unitZoom');
+      const c = this.card;
+      c.addEventListener('pointerdown', (e) => this.down(e));
+      c.addEventListener('pointermove', (e) => this.move(e));
+      ['pointerup', 'pointercancel', 'pointerleave'].forEach((t) => c.addEventListener(t, (e) => this.up(e)));
+      addEventListener('resize', () => this.ex.unit && this.fit());
+    },
+    on() { return phone() && this.ex.unit && this.ex.room == null; },
+    fit(animate) {
+      if (!phone()) { this.el.style.transform = ''; this.card.style.touchAction = ''; return; }
+      const key = this.ex.is3d ? 'd3' : 'd2', rs = this.ex.rooms || [];
+      const W = this.box.offsetWidth, H = this.box.offsetHeight;
+      if (!rs.length || !W) return;
+      const x0 = Math.min(...rs.map((r) => r[key][0])), y0 = Math.min(...rs.map((r) => r[key][1]));
+      const x1 = Math.max(...rs.map((r) => r[key][2])), y1 = Math.max(...rs.map((r) => r[key][3]));
+      this.dw = (x1 - x0) / 100 * W; this.dh = (y1 - y0) / 100 * H;
+      this.cx = ((x0 + x1) / 200 - .5) * W; this.cy = ((y0 + y1) / 200 - .5) * H;
+      this.fitS = Math.min(this.card.clientWidth * .9 / this.dw, this.card.clientHeight * .82 / this.dh);
+      this.set(this.fitS, -this.cx * this.fitS, -this.cy * this.fitS, animate);
+    },
+    set(s, x, y, animate) {
+      s = Math.max(this.fitS, Math.min(this.fitS * 4, s));
+      // the drawing may slide until its edge meets the framed area, no further: at rest it sits centred
+      const hx = Math.max(0, (this.dw * s - this.card.clientWidth * .9) / 2), hy = Math.max(0, (this.dh * s - this.card.clientHeight * .82) / 2);
+      const xc = -this.cx * s, yc = -this.cy * s;
+      this.s = s;
+      this.x = Math.max(xc - hx, Math.min(xc + hx, x));
+      this.y = Math.max(yc - hy, Math.min(yc + hy, y));
+      const zoomed = s > this.fitS * 1.02;
+      this.el.style.transition = animate ? 'transform .45s cubic-bezier(.22, 1, .36, 1)' : '';
+      this.el.style.transform = `translate(${this.x}px, ${this.y}px) scale(${s})`;
+      // at rest a vertical swipe still scrolls the page; zoomed in, the plan takes every gesture
+      this.card.style.touchAction = zoomed ? 'none' : 'pan-y';
+      this.card.classList.toggle('is-zoomed', zoomed);
+    },
+    start() {
+      const p = [...this.pts.values()], r = this.box.getBoundingClientRect();
+      this.o = [r.left + r.width / 2, r.top + r.height / 2];
+      this.g = { s: this.s, x: this.x, y: this.y, mid: mid(p), dist: p.length > 1 ? Math.hypot(p[0][0] - p[1][0], p[0][1] - p[1][1]) : 0 };
+    },
+    down(e) {
+      if (!this.on()) return;
+      if (!this.pts.size) this.moved = false;
+      this.pts.set(e.pointerId, [e.clientX, e.clientY]);
+      this.start();
+    },
+    move(e) {
+      if (!this.pts.has(e.pointerId)) return;
+      this.pts.set(e.pointerId, [e.clientX, e.clientY]);
+      const p = [...this.pts.values()], g = this.g, m = mid(p), o = this.o;
+      if (p.length > 1 && g.dist) {
+        const s = Math.max(this.fitS, Math.min(this.fitS * 4, g.s * Math.hypot(p[0][0] - p[1][0], p[0][1] - p[1][1]) / g.dist)), k = s / g.s;
+        // the point of the plan under the fingers stays under the fingers
+        this.set(s, m[0] - o[0] - (g.mid[0] - o[0] - g.x) * k, m[1] - o[1] - (g.mid[1] - o[1] - g.y) * k);
+        this.moved = true;
+      } else if (this.s > this.fitS * 1.02) {
+        const dx = m[0] - g.mid[0], dy = m[1] - g.mid[1];
+        if (Math.abs(dx) + Math.abs(dy) > 6) this.moved = true;
+        this.set(this.s, g.x + dx, g.y + dy);
+      }
+    },
+    up(e) {
+      if (!this.pts.delete(e.pointerId)) return;
+      if (this.pts.size) return this.start();
+      if (e.type !== 'pointerup' || this.moved) return;
+      // double tap: in on the spot tapped, or back out to the whole plan
+      const now = performance.now();
+      if (now - this.lastTap > 320) { this.lastTap = now; return; }
+      this.lastTap = 0;
+      if (this.s > this.fitS * 1.5) return this.fit(true);
+      const s = this.fitS * 2.4, k = s / this.s, dx = e.clientX - this.o[0], dy = e.clientY - this.o[1];
+      this.set(s, dx - (dx - this.x) * k, dy - (dy - this.y) * k, true);
+    },
+  };
+
   const Explorer = {
     level: 4,
     unit: null,
@@ -92,6 +189,20 @@
         li.addEventListener('click', () => this.switchLevel(n));
         ol.appendChild(li);
       }
+      $('#lvlUp').addEventListener('click', () => this.level < LEVELS && this.switchLevel(this.level + 1));
+      $('#lvlDown').addEventListener('click', () => this.level > 1 && this.switchLevel(this.level - 1));
+      const fbox = $('#xpFilters');
+      FILTERS.forEach(([k, label]) => {
+        const b = button('xp-chip', label);
+        b.dataset.type = k;
+        b.addEventListener('click', () => { filter.type = k; this.applyFilter(); });
+        fbox.appendChild(b);
+      });
+      const av = button('xp-chip xp-chip--avail', 'Available only');
+      av.addEventListener('click', () => { filter.avail = !filter.avail; this.applyFilter(); });
+      fbox.appendChild(av);
+      $('#unitShare').addEventListener('click', () => this.share());
+      Zoom.init(this);
       $('#backBuilding').addEventListener('click', () => this.close());
       $('#backFloor').addEventListener('click', () => this.backToFloor());
       $('#view3d').addEventListener('click', () => this.toggle3d());
@@ -134,7 +245,45 @@
         },
       });
       document.querySelectorAll('#rulerXp li').forEach((li) => li.classList.toggle('is-on', +li.dataset.level === n));
+      $('#lvlUp').disabled = n >= LEVELS;
+      $('#lvlDown').disabled = n <= 1;
+      this.applyFilter();
       return info;
+    },
+
+    // the chips, the level strip (levels with nothing that matches are dimmed) and the list
+    applyFilter() {
+      document.querySelectorAll('#xpFilters .xp-chip').forEach((b) =>
+        b.setAttribute('aria-pressed', String(b.dataset.type ? b.dataset.type === filter.type : filter.avail)));
+      document.querySelectorAll('#rulerXp li').forEach((li) => li.classList.toggle('is-none', !matchCount(+li.dataset.level)));
+      const n = this.level, units = this.plate.units.filter((u) => matches(n, u));
+      this.svg.querySelectorAll('.u-shape').forEach((g) => g.classList.toggle('is-off', !units.some((u) => u.id === g.dataset.id)));
+      const rows = units.map((u) => {
+        const st = unitStatus(n, u), li = document.createElement('li'), b = button('xp-row', '');
+        b.dataset.status = st;
+        b.innerHTML = '<i></i><span class="xp-row__main"><b></b><small></small></span><span class="xp-row__side"><b></b><small></small></span>';
+        b.firstChild.style.background = COLORS[u.color];
+        const [name, sub, price, status] = b.querySelectorAll('b, small');
+        name.textContent = u.name;
+        sub.textContent = `${u.pos} · ${u.areas[2]} sq ft`;
+        price.textContent = st === 'sold' ? 'Sold' : unitPrice(n, u);
+        status.textContent = st === 'sold' ? 'Ask about similar' : st === 'reserved' ? 'Reserved' : 'From · Available';
+        b.setAttribute('aria-label', `${u.name}, ${u.pos}, ${STATUS[st]}. Open the plan.`);
+        b.addEventListener('click', () => this.openUnit(u));
+        li.appendChild(b);
+        return li;
+      });
+      if (!rows.length) {
+        // nothing here: point to the nearest level that has a match
+        let near = 0;
+        for (let d = 1; d < LEVELS && !near; d++) for (const m of [n + d, n - d]) if (m >= 1 && m <= LEVELS && matchCount(m)) { near = m; break; }
+        const li = document.createElement('li');
+        li.className = 'xp-none';
+        li.textContent = near ? 'Nothing on this level matches. ' : 'No residence matches these filters.';
+        if (near) { const go = button('link', 'Go to level ' + pad(near)); go.addEventListener('click', () => this.switchLevel(near)); li.appendChild(go); }
+        rows.push(li);
+      }
+      $('#xpList').replaceChildren(...rows);
     },
 
     // beamY: viewport y of the light beam, so the plate rises out of that floor
@@ -143,6 +292,9 @@
       this.busy = true;
       window.lenis && window.lenis.stop();
       this.fillFloor(n);
+      this.lastFocus = document.activeElement;
+      this.root.setAttribute('aria-hidden', 'false');
+      setTimeout(() => this.root.style.visibility === 'visible' && $('#backBuilding').focus({ preventScroll: true }), 1300);
       emit('explorer_opened', { level: n });
       const fromY = (beamY ?? innerHeight / 2) - innerHeight / 2;
       gsap.set(this.root, { visibility: 'visible', opacity: 1 });
@@ -184,7 +336,11 @@
       gsap.timeline({ onComplete: () => {
         gsap.set([this.root, '#floorView', '#unitView', this.stage], { visibility: 'hidden' });
         this.unit = null; this.busy = false;
+        this.root.setAttribute('aria-hidden', 'true');
+        this.root.classList.remove('is-unit');
+        this.syncDock(null);
         window.lenis && window.lenis.start();
+        if (this.lastFocus && document.contains(this.lastFocus)) this.lastFocus.focus({ preventScroll: true });
       } })
         .to('#floorView .xp-head > *, .plate__tag, #floorCaption, #rulerXp', { opacity: 0, duration: .3 })
         .to(this.plateEl, { rotateX: 74, scale: .46, opacity: 0, duration: .9, ease: 'expo.in' }, 0)
@@ -211,12 +367,23 @@
       $('#unitStatus').textContent = STATUS[st];
       $('#unitStatus').dataset.status = st;
       $('#unitEnquire').dataset.unit = `${u.name} · Level ${pad(this.level)} · Unit ${u.id}`;
-      $('#unitEnquire').firstChild.textContent = st === 'sold' ? 'Ask about similar residences ' : 'Enquire about this residence ';
+      // the first word alone is the label on phones (css: .pill__more)
+      $('#unitEnquire').firstChild.textContent = st === 'sold' ? 'Ask' : 'Enquire';
+      $('#unitEnquire .pill__more').textContent = st === 'sold' ? ' about similar residences' : ' about this residence';
       $('#unitAreas').replaceChildren(...[['Apartment area', u.areas[0]], ['Balcony area', u.areas[1]], ['Total area', u.areas[2]]].map(([k, v]) => {
         const li = document.createElement('li');
         li.textContent = `${k} = ${v} sq ft`;
         return li;
       }));
+      $('#unitFacts').replaceChildren(...[['Total area', u.areas[2] + ' sq ft'], ['Apartment', u.areas[0] + ' sq ft'], ['Balcony', u.areas[1] + ' sq ft'],
+        ['Position', u.pos], ['Floorplate', info.shared]].flatMap(([k, v]) => {
+        const dt = document.createElement('dt'), dd = document.createElement('dd');
+        dt.textContent = k; dd.textContent = v;
+        return [dt, dd];
+      }));
+      this.root.classList.add('is-unit');
+      this.syncDock(u);
+      $('#unitView').scrollTop = 0;
       $('#plan2d').src = img(plan.d2);
       $('#plan3d').src = img(plan.d3);
       gsap.set('#entryMark', { left: plan.entry[0] + '%', top: plan.entry[1] + '%' });
@@ -228,6 +395,7 @@
       gsap.set('.unit__card .reveal--2d', { opacity: 1 });
       $('#view3d').firstChild.textContent = 'View in 3D ';
       this.buildRooms(u);
+      Zoom.fit(); // phones: frame the drawing (the unit view is laid out already, just not visible yet)
 
       // isolate the unit, then zoom the plate toward it
       const b = bbox(u.pts);
@@ -242,6 +410,7 @@
         .to('#plateFocus', { opacity: 1, duration: .5 }, 0)
         .to('#floorView .xp-head > *, .plate__tag, #floorCaption', { opacity: 0, duration: .3 }, 0)
         .to(this.stage, { x: -cx * z, y: -cy * z, scale: z, duration: 1, ease: 'expo.inOut' }, .2)
+        .fromTo('#unitChips, #unitFacts', { opacity: 0 }, { opacity: 1, duration: .5 }, 1.5)
         .to(this.stage, { opacity: 0, duration: .45 }, .95)
         .set('#floorView', { visibility: 'hidden' })
         .set('#unitView', { visibility: 'visible', opacity: 1 }, 1.05)
@@ -270,7 +439,40 @@
         return b;
       }));
       this.placeRooms();
+      // phones: the same rooms as a row of buttons (a 30 px box on a plan is no target for a thumb)
+      $('#unitChips').replaceChildren(...this.rooms.map((r, i) => {
+        const b = button('xp-chip', this.roomName(r));
+        b.addEventListener('click', () => { $('.unit__card').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); this.openRoom(i); });
+        return b;
+      }));
       gsap.set('#roomView', { visibility: 'hidden', opacity: 0 });
+    },
+
+    // phones: while a residence is open, the bottom bar enquires about that residence
+    syncDock(u) {
+      const cta = document.querySelector('.dock__cta'), wa = $('#dockWa');
+      if (!cta) return;
+      if (u) {
+        cta.dataset.enquire = 'unit';
+        cta.dataset.unit = `${u.name} · Level ${pad(this.level)} · Unit ${u.id}`;
+        cta.firstChild.textContent = unitStatus(this.level, u) === 'sold' ? 'Ask about similar ' : 'Enquire ';
+        if (wa && window.Leads) wa.href = window.Leads.wa(`Hello, I’m interested in the ${u.name} on level ${pad(this.level)} (unit ${u.id}) at Aurelle Residence. Could you share availability and prices?`);
+      } else {
+        cta.dataset.enquire = 'viewing';
+        delete cta.dataset.unit;
+        cta.firstChild.textContent = 'Book a viewing ';
+        if (wa && $('#waBtn')) wa.href = $('#waBtn').href;
+      }
+    },
+
+    // a link that opens this residence: the phone's own share sheet, or the clipboard
+    share() {
+      if (!this.unit) return;
+      const u = this.unit, b = $('#unitShare');
+      const url = `${location.origin}${location.pathname}?unit=${code(this.level, u)}`;
+      const said = (msg) => { b.firstChild.textContent = msg + ' '; setTimeout(() => { b.firstChild.textContent = 'Share '; }, 1800); };
+      if (navigator.share) navigator.share({ title: `${u.name}, level ${pad(this.level)} · Aurelle Residence`, url }).catch(() => {});
+      else if (navigator.clipboard) navigator.clipboard.writeText(url).then(() => said('Link copied'), () => said('Copy failed'));
     },
 
     roomName: (r) => r.name || ROOM_TYPES[r.type].name,
@@ -361,6 +563,8 @@
       if (!instant && this.busy) return this.whenFree(() => this.backToFloor());
       this.closeRoom(true);
       this.unit = null;
+      this.root.classList.remove('is-unit');
+      this.syncDock(null);
       const restore = () => {
         gsap.set('#unitView', { visibility: 'hidden', opacity: 0 });
         gsap.set('#floorView', { visibility: 'visible', opacity: 1 });
@@ -387,7 +591,7 @@
       if (this.room != null) { this.closeRoom(); return this.whenFree(() => this.toggle3d()); }
       this.is3d = !this.is3d;
       emit('toggle_3d', { code: code(this.level, this.unit), on: this.is3d });
-      gsap.to('#unitRooms', { opacity: 0, duration: .3, onComplete: () => { this.placeRooms(); gsap.to('#unitRooms', { opacity: 1, duration: .5, delay: .6 }); } });
+      gsap.to('#unitRooms', { opacity: 0, duration: .3, onComplete: () => { this.placeRooms(); Zoom.fit(true); gsap.to('#unitRooms', { opacity: 1, duration: .5, delay: .6 }); } });
       $('#view3d').firstChild.textContent = this.is3d ? 'View in 2D ' : 'View in 3D ';
       const show = this.is3d ? '#plan3d' : '#plan2d', hide = this.is3d ? '#plan2d' : '#plan3d';
       gsap.timeline()

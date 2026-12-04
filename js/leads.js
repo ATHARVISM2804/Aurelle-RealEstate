@@ -176,6 +176,12 @@
   ScrollTrigger.create({ trigger: '#residences', start: 'top 60%', onEnter: () => document.body.classList.add('show-wa'), onLeaveBack: () => document.body.classList.remove('show-wa') });
 
   $('#waBtn').addEventListener('click', () => document.dispatchEvent(new CustomEvent('aurelle:cta_whatsapp', { detail: { from: 'button' } })));
+  // the same link in the phone bar
+  const dockWa = $('#dockWa');
+  if (dockWa) {
+    dockWa.href = $('#waBtn').href;
+    dockWa.addEventListener('click', () => document.dispatchEvent(new CustomEvent('aurelle:cta_whatsapp', { detail: { from: 'dock' } })));
+  }
 
   window.Leads = { open, close, wa };
 })();
