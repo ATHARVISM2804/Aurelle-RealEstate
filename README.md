@@ -50,6 +50,7 @@ TEST_DATABASE_URL=postgres://postgres:aurelle@localhost:54329/aurelle_test DATAB
 | What | Command |
 |---|---|
 | Scroll-film frames (AVIF, hd + sd tiers) | `tools/make-frames-avif.sh assets/raw/video/hero.mp4 hero 1` and `… tour-full.mp4 tour 0` |
+| Portrait frames for phones (`pt` tier, cut from `hd`; run after the line above) | `python tools/make-frames-portrait.py` (needs ffmpeg; add `--sheet` to check the framing; the crop path is the `TRACK` table in the script) |
 | Joined films from the Flow clips | `tools/build-films.sh` |
 | 3D walls from a 2D plan | `~/tools-ai/venv/bin/python tools/extract-walls.py plan-2bhk-maid` |
 | Brochure PDF | `node tools/brochure/make-brochure.cjs <path-to-playwright>` (needs Ghostscript) |

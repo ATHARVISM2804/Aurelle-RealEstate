@@ -1,8 +1,12 @@
 /* ==========================================================
    FrameSequence — scroll-scrubbed image sequence on <canvas>
-   Frames come from AI video clips as AVIF in two tiers (tools/make-frames-avif.sh):
+   Frames come from AI video clips as AVIF in three tiers:
    assets/seq/<name>/hd/ (1920 px, every frame) for large screens on a good connection,
-   assets/seq/<name>/sd/ (1280 px, every 2nd frame) for phones, small tablets and data-saver.
+   assets/seq/<name>/sd/ (1280 px, every 2nd frame) for small landscape screens and data-saver,
+   assets/seq/<name>/pt/ (608 x 1080 portrait, cut from hd) for phones and tablets held upright:
+   an upright screen shows only the middle of a 16:9 frame, so a portrait frame carries
+   half again as much detail there as sd for fewer bytes (tools/make-frames-portrait.py).
+   hd and sd come from tools/make-frames-avif.sh.
    Each tier: 0001.avif … + manifest.json { count, width, height, ext }
 
    Smoothness:
@@ -17,8 +21,11 @@
      spreads out (every 2nd–4th frame) so it still covers the film ahead
    - frames are decoded at the size they are drawn, and the canvas is never
      larger than the frames themselves (CSS stretches it), so each paint is cheap
-   - a paint blends the two nearest frames by the fractional position, and a
-     sharp frame replacing a soft fallback crossfades in instead of popping
+   - on hd a paint blends the two nearest frames by the fractional position
+     (hd has an in-between frame for every source frame, so the blend is fine).
+     sd and pt have half the frames: blending those shows as double edges on
+     every camera move, so they draw the one nearest frame instead
+   - a sharp frame replacing a soft fallback crossfades in instead of popping
    - a film whose section is far off-screen sleeps: it drops its sharp frames
      and stops downloading all but the coarse set
    ========================================================== */
@@ -32,7 +39,10 @@
   const coarseStep = (count) => Math.max(4, Math.ceil(count / 110));
 
   const conn = navigator.connection || {};
-  const TIER = (Math.min(screen.width, innerWidth) >= 1100 && !conn.saveData && !/2g|3g/.test(conn.effectiveType || '')) ? 'hd' : 'sd';
+  const small = Math.min(screen.width, innerWidth) < 1100;
+  const slow = conn.saveData || /2g|3g/.test(conn.effectiveType || '');
+  const upright = innerHeight > innerWidth * 1.2;
+  const TIER = small && upright ? 'pt' : (!small && !slow ? 'hd' : 'sd');
   // AVIF support (all current browsers; older ones keep the poster image instead of the film)
   const avifOK = new Promise((res) => {
     const i = new Image();
@@ -115,6 +125,7 @@
       const m = await fetch(base + 'manifest.json').then((r) => { if (!r.ok) throw new Error('no sequence'); return r.json(); });
       // switching tier: drop what the previous one decoded
       for (const m2 of [this.bitmaps, this.coarse]) { m2.forEach((bm) => bm.close()); m2.clear(); }
+      this.blend = tier === 'hd';
       this.count = m.count;
       this.w = m.width;
       this.h = m.height;
@@ -131,7 +142,8 @@
 
     async load() {
       if (!(await avifOK)) throw new Error('no avif');
-      await this.use(TIER);
+      // a film without a portrait tier falls back to the small landscape one
+      await this.use(TIER).catch((e) => { if (TIER !== 'pt') throw e; return this.use('sd'); });
       // a quick throughput probe on the first frames: on a slow link the
       // smaller tier gives a smoother film than a half-loaded large one
       if (TIER === 'hd') {
@@ -302,13 +314,17 @@
       requestAnimationFrame(this.paint);
     }
 
-    // the decoded frames either side of pos within `gap` frames, with the blend between them
-    pair(map, pos, gap) {
+    // the decoded frames either side of pos within `gap` frames, with the blend between them;
+    // with blend off, whichever of the two is nearer, drawn on its own
+    pair(map, pos, gap, blend = true) {
       const lo = Math.floor(pos);
       let a = -1, b = -1;
       for (let i = lo; i >= Math.max(0, lo - gap); i--) if (map.has(i)) { a = i; break; }
       for (let i = lo + 1, e = Math.min(this.count - 1, lo + 1 + gap); i <= e; i++) if (map.has(i)) { b = i; break; }
-      if (a >= 0 && b >= 0) return { a: map.get(a), b: map.get(b), f: (pos - a) / (b - a) };
+      if (a >= 0 && b >= 0) {
+        if (!blend) return { a: map.get(pos - a <= b - pos ? a : b), f: 0 };
+        return { a: map.get(a), b: map.get(b), f: (pos - a) / (b - a) };
+      }
       // one side only: good enough when it is (nearly) the frame itself
       if (a >= 0 && pos - a <= 1) return { a: map.get(a), f: 0 };
       if (b >= 0 && b - pos <= 1) return { a: map.get(b), f: 0 };
@@ -334,7 +350,7 @@
       this.dirty = false;
       if (!this.count || !this.dw) return;
       const pos = this.pos;
-      const sharp = this.pair(this.bitmaps, pos, 3 * this.stride);
+      const sharp = this.pair(this.bitmaps, pos, 3 * this.stride, this.blend);
       const soft = this.pair(this.coarse, pos, this.step);
       if (sharp) {
         if (this.wasSoft && soft) this.fadeAt = now;
